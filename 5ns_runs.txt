@@ -1,0 +1,15 @@
+G12
+  4 ions
+    RUN17 f1289
+    RUN19 f692
+    RUN3 f5377 (running)
+  3 ions
+    RUN17 f1287 (no good - closed channel)
+    RUN19 f692
+    RUN3 f444   (running)
+  2 ions
+
+G2
+  3 ions
+    RUN11
+    RUN14
