@@ -172,7 +172,7 @@ Check that this is the situation chosen in Step 1:
 - ions **1305, 1306, 1307** are in the Glu–Asn cavity;
 - no other K⁺ is in the cavity.
 
-![Frame 444 in VMD](images/frame_444_vmd.png)
+<p align="center"><img src="images/frame_444_vmd.png" alt="Frame 444 in VMD" width="300"></p>
 
 *Frame 444 in VMD. K⁺ ions: pink spheres. Cyan: selectivity filter; yellow: Glu ring; red: Asn/Asp ring;
 white: HBC gate (Phe). Three K⁺ sit in the cavity between the Glu and Asn/Asp rings, with no other ion between the
@@ -209,7 +209,7 @@ wrote frame_444_gates.png
 | `at HBC` | pore radius at the HBC itself (Å) |
 | `gate` | **OPEN** (≥ 2.3 Å), **NARROW** (1.5–2.3 Å) or **CLOSED** (< 1.5 Å) |
 
-![Pore radius of frame 444](images/frame_444_gates.png)
+<p align="center"><img src="images/frame_444_gates.png" alt="Pore radius of frame 444" width="320"></p>
 
 *Pore radius of frame 444 from the selectivity filter (top) to below the HBC. Dotted line: HBC; dash-dotted line:
 Asn/Asp ring; green dashed line: 2.3 Å (open); red dashed line: 1.5 Å (closed).*
