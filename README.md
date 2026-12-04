@@ -17,11 +17,11 @@ Glu–Asn cavity** and no other ion in the cavity.
 | 2 | Find which production file holds that frame | ✅ |
 | 3 | Extract the frame as an Amber restart (cpptraj) | ✅ |
 | 4 | Check the frame (PDB + VMD) | ✅ |
-| 5 | Check that the pore is open below the Asn/Asp ring (`check_gate.py`) | next |
-| 6 | Restraint files, pull and window inputs (`make_umbrella_windows_1gap.py --project`) | |
-| 7 | Equilibration, SMD pull and frame extraction (`run_smd_and_extract.sh`) | |
-| 8 | Umbrella windows (`run_pmf_local.sh`) | |
-| 9 | WHAM input (`make_wham_input.sh`) | |
+| 5 | Check that the pore is open below the Asn/Asp ring (`check_gate.py`) | ✅ |
+| 6 | Restraint files, pull and window inputs (`make_umbrella_windows_1gap.py --project`) | ✅ |
+| 7 | Equilibration, SMD pull and frame extraction (`run_smd_and_extract.sh`) | ✅ |
+| 8 | Umbrella windows (`run_pmf_local.sh`) | ✅ |
+| 9 | WHAM input (`make_wham_input.sh`) | next |
 | 10 | Convergence and final PMF (`pmf_convergence.py`) | |
 | 11 | Window overlap (`plot_overlap_path.py`) | |
 
@@ -35,6 +35,9 @@ Glu–Asn cavity** and no other ion in the cavity.
 | `protein.nc` | the whole production run in one file, used to look at the trajectory in VMD |
 | `05_Prod1.mdcrd` … `05_Prod5.mdcrd` | the production run as it was written, in 5 parts: these contain the coordinates the starting frame is taken from |
 | `find_original_frame.py` | finds which `05_Prod*.mdcrd` file and which frame in it correspond to a frame of `protein.nc` |
+| `check_gate.py` | pore radius of a candidate frame: is the gate below the Asn/Asp ring open? |
+| `pmf_convergence.py` | convergence and final PMF; `check_gate.py` also needs it in the same folder |
+| `make_umbrella_windows_1gap.py` | writes all restraint files, inputs and run scripts of one PMF (`--project`) |
 
 ---
 
@@ -86,29 +89,69 @@ wrong starting structure without any error message:
 python3 find_original_frame.py -ref protein.nc -frame 444 -top com_4fs.prmtop -traj 05_Prod1.mdcrd
 ```
 
-`find_original_frame.py` compares the frame of `protein.nc` with the frames of the `.mdcrd` file and reports the
-one that matches. Use the frame number it reports in Step 3.
+`find_original_frame.py` compares the frame of `protein.nc` with every frame of the `.mdcrd` file (a fingerprint
+of 60 Cα atoms) and reports the one that matches. Output for frame 444:
+
+```
+Reference: protein.nc  (topology com_4fs.prmtop)
+  6800 frames  (format: NCDF)
+  fingerprint on 60 atoms matching 'name CA'
+
+  05_Prod1.mdcrd: 1360 frames (format: NCDF), searching 1..1360
+
+============================================================
+BEST MATCH
+============================================================
+  file:            05_Prod1.mdcrd
+  frame IN FILE:   444   <-- use this in trajin
+  frame OVERALL:   444
+  fingerprint RMS: 0.000004 A
+  next best RMS:   0.638686 A
+
+  Unambiguous match.
+
+Extract it with:
+  cpptraj com_4fs.prmtop <<EOF
+  trajin 05_Prod1.mdcrd 444 444
+  trajout frame_444.rst restart
+  EOF
+```
+
+How to read it:
+
+- **`frame IN FILE`** is the number to use in Step 3 (here 444, in `05_Prod1.mdcrd`).
+- **`fingerprint RMS` ≈ 0** (here 0.000004 Å) means the frame is exactly the same structure.
+- **`next best RMS`** is clearly larger (here 0.64 Å), so no other frame could be confused with it:
+  the script says *Unambiguous match*. If the two numbers were close, check the frame by eye before going on.
 
 ---
 
 ## Step 3 — Extract the frame as an Amber restart
 
+Use the file and the frame from Step 2:
+
 ```bash
 cpptraj com_4fs.prmtop
 ```
 
-then, inside cpptraj:
+then, inside cpptraj, type the commands **one at a time** (Enter after each; pasting all lines at once gives
+`Error: Illegal occurrence of newline`):
 
 ```
 trajin 05_Prod1.mdcrd
+```
+```
 trajout frame_444.rst restart onlyframes 444
+```
+```
 run
+```
+```
+exit
 ```
 
 This writes `frame_444.rst`, the starting structure of the PMF (coordinates of the full system: protein, membrane,
 water and all ions).
-
-> If cpptraj names the file `frame_444.rst.444`, rename it to `frame_444.rst`.
 
 ---
 
@@ -129,8 +172,407 @@ Check that this is the situation chosen in Step 1:
 - ions **1305, 1306, 1307** are in the Glu–Asn cavity;
 - no other K⁺ is in the cavity.
 
+![Frame 444 in VMD](images/frame_444_vmd.png)
+
+*Frame 444 in VMD. K⁺ ions: pink spheres. Cyan: selectivity filter; yellow: Glu ring; red: Asn/Asp ring;
+white: HBC gate (Phe). Three K⁺ sit in the cavity between the Glu and Asn/Asp rings, with no other ion between the
+Asn/Asp ring and the HBC.*
+
 ---
 
-## Step 5 — Is the pore open? *(next)*
+## Step 5 — Is the pore open below the Asn/Asp ring?
+
+Before spending GPU time on equilibration, pulling and windows, check that the pore of the chosen frame is open
+between the Asn/Asp ring and the HBC gate. A frame with a narrow or closed gate gives a very high barrier and
+converges slowly: G12 frame 1287 (narrowest radius ~1.1 Å just above the HBC) gave ~21 kcal/mol at the HBC,
+G12 frame 692 (open, ~2.45 Å) gave ~9 kcal/mol. A bare K⁺ ion has a radius of ~1.3 Å.
+
+> ⚠️ `check_gate.py` uses the pore-radius code of `pmf_convergence.py`: **both files must be in the same folder**,
+> otherwise it stops with `ModuleNotFoundError: No module named 'pmf_convergence'`.
+
+```bash
+python3 check_gate.py -p com_4fs.prmtop -c frame_444.rst -case g12 -plot frame_444_gates.png
+```
+
+Output for frame 444:
+
+```
+frame                              narrowest  at (A from HBC)   at HBC  gate
+frame_444.rst                           2.34             -1.1     2.44  OPEN
+wrote frame_444_gates.png
+```
+
+| Column | Meaning |
+|---|---|
+| `narrowest` | smallest pore radius between the Asn/Asp ring and 2 Å below the HBC (Å) |
+| `at (A from HBC)` | where that narrowest point is; 0 = HBC, negative = below it |
+| `at HBC` | pore radius at the HBC itself (Å) |
+| `gate` | **OPEN** (≥ 2.3 Å), **NARROW** (1.5–2.3 Å) or **CLOSED** (< 1.5 Å) |
+
+![Pore radius of frame 444](images/frame_444_gates.png)
+
+*Pore radius of frame 444 from the selectivity filter (top) to below the HBC. Dotted line: HBC; dash-dotted line:
+Asn/Asp ring; green dashed line: 2.3 Å (open); red dashed line: 1.5 Å (closed).*
+
+**Frame 444:** the cavity is wide (up to ~5 Å at the Asn/Asp ring), and the narrowest point below it is 2.34 Å,
+1.1 Å below the HBC (2.44 Å at the HBC itself). The gate is **OPEN**, so this frame is used for the PMF.
+
+Only frames that come out **OPEN** are used. Several candidate frames can be checked at once:
+
+```bash
+python3 check_gate.py -p com_4fs.prmtop -c frame_444.rst frame_692.rst frame_1287.rst -case g12 -plot gates.png -csv gates.csv
+```
+
+---
+
+## Step 6 — Restraint files, pull and window inputs
+
+One command writes **every input file** of the PMF into a new project folder, with the numbers of this frame already
+filled in: the restraint of every window, the pull, the equilibration and pull inputs, the window input and the
+two run scripts. Nothing has to be edited by hand.
+
+```bash
+python3 make_umbrella_windows_1gap.py -p com_4fs.prmtop -c frame_444.rst -ion "resid 2179 and name K+ K" -ref "resid 143 468 792 1117 and name N CA C O" -end 0.0 -space 1.0 -rate 1.0 -dt 0.004 -window-ns 5 -block-all "260,585,909,1234@CA : 5.0" -block-side any --project pmf_project_5ns
+```
+
+> ⚠️ Without `--project` the script only writes `umbrella_rst_files/` and `smd_pull.rst` into the current folder,
+> and all other inputs would have to be made by hand. Always give `--project`.
+
+### What every argument means
+
+| Argument | Meaning |
+|---|---|
+| `-p com_4fs.prmtop` | topology, with hydrogen-mass repartitioning (allows a 4 fs time step) |
+| `-c frame_444.rst` | starting frame from Step 3 |
+| `-ion "resid 2179 and name K+ K"` | the ion to pull (residue 2179). `name K+ K` accepts both ways potassium can be named in a topology; the selection must match exactly one atom |
+| `-ref "resid 143 468 792 1117 and name N CA C O"` | **reference group, z = 0**: backbone atoms of the Ser ring, one Ser per subunit (143 in GIRK1; 468, 792, 1117 in the three GIRK2), 16 atoms, about 4–5 Å below the HBC. Every z on this page is measured from it. Backbone only, because side chains move towards the ion |
+| `-end 0.0` | where the pull and the last window end: at the Ser ring (z = 0) |
+| `-space 1.0` | distance between neighbouring windows, 1 Å. The start and the end are kept exact, so the real spacing is slightly different (here 0.9943 Å) |
+| `-rate 1.0` | pull speed, 1 Å/ns |
+| `-dt 0.004` | time step of the pull and the windows, 4 fs |
+| `-window-ns 5` | length of every umbrella window, 5 ns |
+| `-block-all "260,585,909,1234@CA : 5.0"` | every **other** K⁺ in the box must stay at least 5 Å from the centre of the CA atoms of residues 260, 585, 909, 1234 (the G-loop ring). No ion can come up into the pore from below. These restraints cost nothing as long as no ion touches its sphere, so they do not change the PMF |
+| `-block-side any` | apply this to ions on both sides of the G-loop ring. The cavity ions (1305–1307) also get a sphere, but they are ~25 Å from the G-loop ring, so it never acts on them |
+| `--project pmf_project_5ns` | write everything into this new folder |
+
+Settings that keep their default value:
+
+| Default | Meaning |
+|---|---|
+| `-rk2 2.5` | spring of every window (Amber, kcal/mol/Å²): k = 5.0 in the WHAM convention |
+| `-pull-rk2 1.1` | spring that drags the ion during the pull |
+| `-temp 303` | temperature (K) of the pull and the windows |
+| `-smd-ensemble npt` | the pull runs at constant pressure, like the windows |
+
+### What it does
+
+1. Measures where ion 2179 is in `frame_444.rst`, relative to the Ser ring: the **start of the pull**.
+2. Places windows every ~1 Å from that start down to `-end` (0.0).
+3. Writes one restraint file per window: a harmonic spring that holds the ion at the window centre along z, plus
+   the 186 exclusion spheres for the other ions.
+4. Writes the pull restraint (`smd_pull.rst`): the same spring centre moves from the start to the end over the pull,
+   dragging the ion down. It uses the same atoms as the windows.
+5. Works out the length of the pull and of the windows in MD steps, and writes all inputs and run scripts.
+
+### Output for frame 444
+
+```
+Window centres (26):
+  window_01:   24.858 A
+  window_02:   23.864 A
+  window_03:   22.870 A
+  window_04:   21.875 A
+  window_05:   20.881 A
+  window_06:   19.887 A
+  window_07:   18.892 A
+  window_08:   17.898 A
+  window_09:   16.904 A
+  window_10:   15.909 A
+  window_11:   14.915 A
+  window_12:   13.921 A
+  window_13:   12.926 A
+  window_14:   11.932 A
+  window_15:   10.938 A
+  window_16:    9.943 A
+  window_17:    8.949 A
+  window_18:    7.955 A
+  window_19:    6.960 A
+  window_20:    5.966 A
+  window_21:    4.972 A
+  window_22:    3.977 A
+  window_23:    2.983 A
+  window_24:    1.989 A
+  window_25:    0.994 A
+  window_26:    0.000 A
+
+Wrote 26 window files to .../RUN3/pmf_project_5ns/restraints
+Wrote .../RUN3/pmf_project_5ns/smd/smd_pull.rst (with 186 wall blocks)
+
+Verify pull and windows share the same groups:
+  grep -h 'igr1=' pmf_project_5ns/smd/smd_pull.rst pmf_project_5ns/restraints/window_01_*.RST
+  grep -c '&rst' pmf_project_5ns/smd/smd_pull.rst pmf_project_5ns/restraints/window_01_*.RST   # expect 187
+
+================================================================
+PROJECT FILES in .../RUN3/pmf_project_5ns
+================================================================
+  wrote          pmf_project_5ns/smd/pre_equil_2fs.in
+  wrote          pmf_project_5ns/smd/continue_3fs.in
+  wrote          pmf_project_5ns/smd/smd.in
+  wrote          pmf_project_5ns/smd/extract_window.py
+  wrote          pmf_project_5ns/smd/run_smd_and_extract.sh
+  wrote          pmf_project_5ns/pmf_window.in
+  wrote          pmf_project_5ns/run_pmf_local.sh
+
+  pull        : 24.858 -> 0.000 A, nstlim=6214594 (24.86 ns at dt=0.004, NPT)
+  windows     : 26, 0.9943 A apart, 5 ns each (nstlim=1250000)
+  extraction  : -start 24.858 -end 0.000 -space -0.9943
+  equilibration holds the ion with ../restraints/window_01_24.858A.RST
+```
+
+### What the numbers mean
+
+| Number | Meaning |
+|---|---|
+| **24.858 Å** | ion 2179 starts 24.86 Å above the Ser ring: the start of the pull and the centre of window 1 |
+| **26 windows, 0.9943 Å apart** | from 24.858 down to 0.000 Å |
+| **186 wall blocks** | one exclusion sphere for every other K⁺ in the box |
+| **nstlim = 6214594** | length of the pull: 24.86 Å at 1 Å/ns = 24.86 ns, at 4 fs per step |
+| **nstlim = 1250000** | length of every window: 5 ns at 4 fs per step |
+| **187** | restraints per file: 1 pull + 186 blocks |
+
+### What it wrote
+
+```
+pmf_project_5ns/
+├── com_4fs.prmtop                  link to the topology
+├── seed/frame_444.rst              copy of the starting frame (never overwritten)
+├── restraints/
+│   └── window_01_24.858A.RST … window_26_0.000A.RST   one per window
+├── pmf_start_frames/               empty; filled in Step 7 with one start structure per window
+├── pmf_window.in                   input of one umbrella window (5 ns)
+├── run_pmf_local.sh                runs all windows (Step 8)
+└── smd/
+    ├── smd_pull.rst                pull restraint + the 186 blocks
+    ├── pre_equil_2fs.in            50 ps at 2 fs, holds the ion at its start
+    ├── continue_3fs.in             75 ps at 3 fs, same restraint
+    ├── smd.in                      the pull: nstlim 6214594, dt 0.004
+    ├── extract_window.py           takes one frame of the pull per window
+    └── run_smd_and_extract.sh      runs Step 7
+```
+
+### Check
+
+The pull and the windows must use the same ion and the same reference atoms:
+
+```bash
+grep -h 'igr1=' pmf_project_5ns/smd/smd_pull.rst pmf_project_5ns/restraints/window_01_*.RST | sort -u | head -3
+```
+
+The first `igr1=` line, the pulled ion, must be the same in both files.
+
+```bash
+grep -c '&rst' pmf_project_5ns/smd/smd_pull.rst pmf_project_5ns/restraints/window_01_*.RST
+```
+
+Both files must show **187**.
+
+---
+
+## Step 7 — Equilibration, pull and window start structures
+
+The umbrella windows need one starting structure each, with the ion already at that window's centre. They come from
+a **steered-MD (SMD) pull**: the ion is dragged slowly from its start (24.86 Å) down to the Ser ring (0 Å), and
+the frame closest to each window centre is kept. One script, written in Step 6, does all of it.
+
+Run it **inside the `smd` folder** of the project, because it finds its files with relative paths
+(`../com_4fs.prmtop`, `../seed/frame_444.rst`, …):
+
+```bash
+cd pmf_project_5ns/smd
+```
+
+Choose the GPU (here GPU 1; `nvidia-smi` shows which one is free):
+
+```bash
+export CUDA_VISIBLE_DEVICES=1
+```
+
+Start it in the background, so it keeps running when the terminal is closed, and write everything it prints
+to `smd.log`:
+
+```bash
+nohup bash run_smd_and_extract.sh > smd.log 2>&1 &
+```
+
+Follow it (Ctrl+C stops only the viewing, not the run):
+
+```bash
+tail -f smd.log
+```
+
+The pull is 24.86 ns long; at ~90 ns/day on one RTX 3090 the whole step takes about **6–7 hours**.
+
+### What the script does
+
+| | Step | Input | What happens | Output |
+|---|---|---|---|---|
+| 1 | Gentle equilibration | `pre_equil_2fs.in` | 50 ps at 2 fs, starting from `../seed/frame_444.rst`. New velocities at 303 K, fixed box. The ion is held at its start position by the restraint of window 1 (`../restraints/window_01_24.858A.RST`), which also contains the 186 blocks | `pre_equil_2fs.ncrst` |
+| 2 | Continuation | `continue_3fs.in` | 75 ps at 3 fs, same restraint, so the system gets used to a longer time step before the pull | `continue_3fs.ncrst` |
+| 3 | SMD pull | `smd.in`, `smd_pull.rst` | 6,214,594 steps of 4 fs = 24.86 ns at constant pressure. The spring centre moves from 24.858 to 0.000 Å at 1 Å/ns and drags the ion down; the blocks keep all other ions out of the pore | `smd.nc` (one frame every 4 ps), `smd_pull.dist` (ion position every 4 ps) |
+| 4 | Imaging | — | cpptraj centres the protein (`:1-1300`) and puts every molecule back into the box, so the ion and the protein are not split across the periodic boundary | `smd_imaged.nc` |
+| 5 | Window start structures | `extract_window.py` | for every window centre (24.858, 23.864, … 0.000 Å) it finds the frame of the pull where the ion is closest to that centre (field 8 of `smd_pull.dist`, the pulled distance) and writes it as a restart file | `window_01.rst … window_26.rst`, copied to `../pmf_start_frames/` |
+
+The pull itself is not used in the PMF; it only makes the starting structures. Its work and its non-equilibrium
+character are thrown away with it, and every window then samples at equilibrium (Step 8).
+
+### When it is done
+
+The log ends with:
+
+```
+Starting structures : 26  in ../pmf_start_frames/
+Restraint files     : 26  in ../restraints/
+Done. Next:  cd .. && nohup bash run_pmf_local.sh > windows.log 2>&1 &
+```
+
+The two numbers must be equal: window *N* is started from `window_NN.rst` with the restraint file of window *N*.
+
+### Checks
+
+**The pull went all the way.** After step 3 the log prints where the pull started and ended (field 8 of
+`smd_pull.dist`); it should be close to 24.86 and 0.00:
+
+```
+  pull started at 24.8…
+  pull ended   at 0.…
+```
+
+**Every window got a close frame.** In step 5, every line should read `window_NN: target=…, closest=…, diff=… Å`.
+A line starting with `WARNING` means no frame of the pull was within 0.1 Å of that window centre.
+
+**No blocked ion was pushed.** Fields 9 onward of `smd_pull.dist` are the distances of the other ions to the
+G-loop ring. None of them should go below 5 Å (this prints nothing if all is well):
+
+```bash
+awk 'NR>1{for(i=9;i<=NF;i++) if($i<5) print "line",NR,"field",i,$i}' smd_pull.dist | head
+```
+
+### If something has to be redone
+
+Steps that already finished can be skipped. For example, to redo only the extraction (step 5):
+
+```bash
+FROM=5 bash run_smd_and_extract.sh
+```
+
+`FROM=4` redoes imaging and extraction; `FROM=3` redoes the pull, imaging and extraction.
+
+---
+
+## Step 8 — Umbrella windows
+
+Every window is an ordinary MD simulation of 5 ns in which a spring holds the ion near that window's centre along z.
+Together, the 26 windows sample the whole path from 24.86 Å down to the Ser ring; Step 10 turns them into the PMF.
+
+> ⚠️ Start this only **after Step 7 has finished**: it needs the 26 start structures in `pmf_start_frames/`, which
+> Step 7 writes at its very end. Started too early, it stops with `ERROR: counts differ`.
+
+Run it from the **project folder** (one level above `smd`):
+
+```bash
+cd pmf_project_5ns
+```
+
+Choose the GPU:
+
+```bash
+export CUDA_VISIBLE_DEVICES=1
+```
+
+Start all windows in the background, with a log:
+
+```bash
+nohup bash run_pmf_local.sh > windows.log 2>&1 &
+```
+
+Follow it:
+
+```bash
+tail -f windows.log
+```
+
+26 windows × 5 ns = 130 ns: about **1.5 days** on one RTX 3090 at ~90 ns/day. The windows run one after the other.
+
+### What the script does
+
+1. **Checks** that `com_4fs.prmtop`, `pmf_window.in`, `restraints/` and `pmf_start_frames/` exist, that
+   `pmf_window.in` ends with a newline (without it pmemd stops with `Fortran runtime error: End of file`) and has no
+   `jar=1` (that would move the spring centre during the window), and that there are as many start structures as
+   restraint files, so that every window gets its own start.
+2. **For every window**, in the order window_01 … window_26:
+   - makes the folder `windows/window_NN_<centre>A/`;
+   - writes its input `input.in`: `pmf_window.in` with this window's restraint file and output file filled in;
+   - runs it with `pmemd.cuda`, starting from `pmf_start_frames/window_NN.rst`.
+
+`pmf_window.in` (written in Step 6) runs each window for 1,250,000 steps of 4 fs = 5 ns at 303 K and constant
+pressure, starts with new velocities (`tempi=303`), and writes the ion position every 100 steps (0.4 ps) and a
+trajectory frame every 1000 steps (4 ps).
+
+### What it writes, per window
+
+```
+windows/window_01_24.858A/
+├── input.in                    the input of this window
+├── window_01_24.858A.out       pmemd output (energies, speed in ns/day)
+├── window_01_24.858A.nc        trajectory, one frame every 4 ps
+├── window_01_24.858A.ncrst     final restart: written only when the window finished
+└── window_01_24.858A.dist      ion position every 0.4 ps: the data for the PMF
+```
+
+In the `.dist` file, **field 7 is the z of the pulled ion** (used for the PMF), field 8 the restrained distance,
+and fields 9 onward the distances of the blocked ions to the G-loop ring.
+
+### Log
+
+For every window the log shows when it started and how long it took:
+
+```
+==============================
+Running: window_01_24.858A   (14:02:11)
+==============================
+Finished: window_01_24.858A   4800s   90.0 ns/day
+```
+
+and at the end:
+
+```
+==============================
+Ran 26 window(s), skipped 0, in … min.
+==============================
+```
+
+### If it stops
+
+The script can simply be started again with the same command. A window whose `.ncrst` exists is skipped
+(pmemd writes that file only when the window has finished), and a window that was interrupted is run again from
+the start.
+
+To see which windows have finished:
+
+```bash
+ls windows/*/*.ncrst | wc -l
+```
+
+### Checks
+
+**No blocked ion was pushed** in any window (prints nothing if all is well):
+
+```bash
+awk 'NR>1{for(i=9;i<=NF;i++) if($i<5) print FILENAME,"line",NR,"field",i,$i}' windows/*/*.dist | head
+```
+
+---
+
+## Step 9 — WHAM input *(next)*
 
 *(to be written)*
