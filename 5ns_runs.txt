@@ -14,3 +14,7 @@ G2
   3 ions
     RUN11
     RUN14
+    RUN4 f387 ions:2263   2400 2399 2397
+
+  2 ions
+    RUN4 f226 ions:2398   2400 2399
