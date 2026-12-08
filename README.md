@@ -21,9 +21,9 @@ Glu–Asn cavity** and no other ion in the cavity.
 | 6 | Restraint files, pull and window inputs (`make_umbrella_windows_1gap.py --project`) | ✅ |
 | 7 | Equilibration, SMD pull and frame extraction (`run_smd_and_extract.sh`) | ✅ |
 | 8 | Umbrella windows (`run_pmf_local.sh`) | ✅ |
-| 9 | WHAM input (`make_wham_input.sh`) | next |
-| 10 | Convergence and final PMF (`pmf_convergence.py`) | |
-| 11 | Window overlap (`plot_overlap_path.py`) | |
+| 9 | WHAM input (`make_wham_input.sh`) | ✅ |
+| 10 | Convergence and final PMF (`pmf_convergence.py`) | ✅ |
+| 11 | Window overlap (`plot_overlap_path.py`) | ✅ |
 
 ---
 
@@ -38,6 +38,31 @@ Glu–Asn cavity** and no other ion in the cavity.
 | `check_gate.py` | pore radius of a candidate frame: is the gate below the Asn/Asp ring open? |
 | `pmf_convergence.py` | convergence and final PMF; `check_gate.py` also needs it in the same folder |
 | `make_umbrella_windows_1gap.py` | writes all restraint files, inputs and run scripts of one PMF (`--project`) |
+| `make_wham_input.sh` | WHAM input: one file per window and `wham_metadata.dat` |
+| `plot_overlap_path.py` | window histograms and the overlap of neighbouring windows |
+| `make_extra_windows.py` | adds windows with a stiffer spring where the overlap is missing |
+
+---
+
+## G12 or G2: what changes
+
+The protocol is the same for both channels; only the residue numbers (Amber numbering of each topology) and the
+`-case` / `-channel` flags change. Every step below shows the G12 command, followed by the **G2 version** where it
+differs. Steps 1–4 and 7–8 are identical.
+
+| | G12 (GIRK1/2) | G2 (GIRK2) |
+|---|---|---|
+| `-case` (`check_gate.py`, `pmf_convergence.py`) | `g12` | `g2` |
+| `-channel` (`make_umbrella_windows_1gap.py`, labels only) | `G12` (default) | `G2` |
+| Glu ring | 99, 424, 748, 1073 | 98, 426, 754, 1082 |
+| Asn/Asp ring | 131, 456, 780, 1105 | 130, 458, 786, 1114 |
+| HBC (Phe) | 139, 464, 788, 1113 | 138, 466, 794, 1122 |
+| **Reference = Ser ring, z = 0** (`-ref`, backbone N CA C O) | 143, 468, 792, 1117 | **142, 470, 798, 1126** ⚠️ |
+| **G-loop ring for the blocks** (`-block-all`, CA; GIRK2 Met313) | 260, 585, 909, 1234 | **259, 587, 915, 1243** |
+
+> ⚠️ The G2 Ser ring is taken as the residue 4 after each HBC, as in G12 (139 → 143). **Check it before the first
+> G2 run:** the script prints the residue names of the reference group under `REFERENCE GROUP`; all four must be
+> `SER`. If they are not, find the right residues and change `-ref`.
 
 ---
 
@@ -194,6 +219,12 @@ G12 frame 692 (open, ~2.45 Å) gave ~9 kcal/mol. A bare K⁺ ion has a radius of
 python3 check_gate.py -p com_4fs.prmtop -c frame_444.rst -case g12 -plot frame_444_gates.png
 ```
 
+**G2 version** (only `-case` changes):
+
+```bash
+python3 check_gate.py -p com_4fs.prmtop -c frame_XXX.rst -case g2 -plot frame_XXX_gates.png
+```
+
 Output for frame 444:
 
 ```
@@ -235,6 +266,13 @@ two run scripts. Nothing has to be edited by hand.
 python3 make_umbrella_windows_1gap.py -p com_4fs.prmtop -c frame_444.rst -ion "resid 2179 and name K+ K" -ref "resid 143 468 792 1117 and name N CA C O" -end 0.0 -space 1.0 -rate 1.0 -dt 0.004 -window-ns 5 -block-all "260,585,909,1234@CA : 5.0" -block-side any --project pmf_project_5ns
 ```
 
+**G2 version** (reference = G2 Ser ring, blocks around the G2 G-loop ring, `-channel G2`; the pulled ion is the
+residue number of the ion chosen in Step 1 of that G2 run):
+
+```bash
+python3 make_umbrella_windows_1gap.py -p com_4fs.prmtop -c frame_XXX.rst -ion "resid <ion> and name K+ K" -ref "resid 142 470 798 1126 and name N CA C O" -channel G2 -end 0.0 -space 1.0 -rate 1.0 -dt 0.004 -window-ns 5 -block-all "259,587,915,1243@CA : 5.0" -block-side any --project pmf_project_5ns
+```
+
 > ⚠️ Without `--project` the script only writes `umbrella_rst_files/` and `smd_pull.rst` into the current folder,
 > and all other inputs would have to be made by hand. Always give `--project`.
 
@@ -245,13 +283,13 @@ python3 make_umbrella_windows_1gap.py -p com_4fs.prmtop -c frame_444.rst -ion "r
 | `-p com_4fs.prmtop` | topology, with hydrogen-mass repartitioning (allows a 4 fs time step) |
 | `-c frame_444.rst` | starting frame from Step 3 |
 | `-ion "resid 2179 and name K+ K"` | the ion to pull (residue 2179). `name K+ K` accepts both ways potassium can be named in a topology; the selection must match exactly one atom |
-| `-ref "resid 143 468 792 1117 and name N CA C O"` | **reference group, z = 0**: backbone atoms of the Ser ring, one Ser per subunit (143 in GIRK1; 468, 792, 1117 in the three GIRK2), 16 atoms, about 4–5 Å below the HBC. Every z on this page is measured from it. Backbone only, because side chains move towards the ion |
+| `-ref "resid 143 468 792 1117 and name N CA C O"` | (G2: `142 470 798 1126`) **reference group, z = 0**: backbone atoms of the Ser ring, one Ser per subunit (143 in GIRK1; 468, 792, 1117 in the three GIRK2), 16 atoms, about 4–5 Å below the HBC. Every z on this page is measured from it. Backbone only, because side chains move towards the ion |
 | `-end 0.0` | where the pull and the last window end: at the Ser ring (z = 0) |
 | `-space 1.0` | distance between neighbouring windows, 1 Å. The start and the end are kept exact, so the real spacing is slightly different (here 0.9943 Å) |
 | `-rate 1.0` | pull speed, 1 Å/ns |
 | `-dt 0.004` | time step of the pull and the windows, 4 fs |
 | `-window-ns 5` | length of every umbrella window, 5 ns |
-| `-block-all "260,585,909,1234@CA : 5.0"` | every **other** K⁺ in the box must stay at least 5 Å from the centre of the CA atoms of residues 260, 585, 909, 1234 (the G-loop ring). No ion can come up into the pore from below. These restraints cost nothing as long as no ion touches its sphere, so they do not change the PMF |
+| `-block-all "260,585,909,1234@CA : 5.0"` | (G2: `259,587,915,1243@CA`) every **other** K⁺ in the box must stay at least 5 Å from the centre of the CA atoms of residues 260, 585, 909, 1234 (the G-loop ring). No ion can come up into the pore from below. These restraints cost nothing as long as no ion touches its sphere, so they do not change the PMF |
 | `-block-side any` | apply this to ions on both sides of the G-loop ring. The cavity ions (1305–1307) also get a sphere, but they are ~25 Å from the G-loop ring, so it never acts on them |
 | `--project pmf_project_5ns` | write everything into this new folder |
 
@@ -573,6 +611,157 @@ awk 'NR>1{for(i=9;i<=NF;i++) if($i<5) print FILENAME,"line",NR,"field",i,$i}' wi
 
 ---
 
-## Step 9 — WHAM input *(next)*
+## Step 9 — WHAM input
 
-*(to be written)*
+*(G2: from here on, the only change is `-case g2` in `pmf_convergence.py`.)*
+
+WHAM needs, for every window, a file with the ion position over time, and one list of all windows with their centre
+and spring constant. `make_wham_input.sh` makes both from the files of Step 8. Run it in the project folder:
+
+```bash
+cd pmf_project_5ns
+```
+```bash
+bash make_wham_input.sh
+```
+
+### What it does
+
+For every window that **finished** (it has its `.ncrst`):
+
+1. reads the window's `.dist` file and keeps two columns: **time in ps** (step × 0.004) and **field 7, the z of the
+   pulled ion**;
+2. writes them to `windows/window_NN_<centre>A/window_NN_<centre>A_wham.dat`;
+3. reads the window's centre (`r2`) and spring (`rk2`) from its restraint file and adds one line to
+   `wham_metadata.dat`: file, centre, **k = 2 × rk2** (WHAM writes the spring as ½ k (z − z₀)², Amber as
+   rk2 (z − z₀)²).
+
+Unfinished windows are left out, and it says so.
+
+### Output (example from another run, G12 frame 1287)
+
+```
+  window_01_23.655A        centre   23.655  k   5.0   12499 rows  5.00 ns
+  window_02_22.669A        centre   22.669  k   5.0   12499 rows  5.00 ns
+  ...
+  window_25_0.000A         centre    0.000  k   5.0   12499 rows  5.00 ns
+wrote wham_metadata.dat: 25 windows (0 not finished), dt 0.004 ps
+```
+
+Check: every window has ~12,500 rows (5 ns at one value every 0.4 ps) and **k 5.0**, and none is "not finished".
+
+---
+
+## Step 10 — Convergence and final PMF
+
+`pmf_convergence.py` runs WHAM several times, on more and more data of every window, and plots the PMF of each.
+If the last curves lie on top of each other, the PMF has converged. It also gives the final PMF and its numbers.
+
+```bash
+python3 pmf_convergence.py -wham /home/ziyue/wham/build/wham -project . -label "G12 f444" -meta wham_metadata.dat -cuts 1 2 3 4 5 -discard 0 -end none -case g12 -temp 303 -radius -out conv
+```
+
+| Argument | Meaning |
+|---|---|
+| `-wham /home/ziyue/wham/build/wham` | the Grossfield WHAM program (`/usr/bin/wham` on this machine is a different program) |
+| `-project .` | the project folder: it finds the topology, the start structure and the reference group (from `smd/smd_pull.rst`) itself |
+| `-label "G12 f444"` | name of the run on the plot and in the tables |
+| `-meta wham_metadata.dat` | the list of windows from Step 9 |
+| `-cuts 1 2 3 4 5` | compute the PMF from 0–1, 0–2, 0–3, 0–4 and 0–5 ns of every window |
+| `-discard 0` | where every slice starts: 0 = from the beginning (with `-discard 1` the slices are 1–2 … 1–5 ns) |
+| `-end none` | keep the curve down to the last window (the pull ended at the Ser ring) |
+| `-case g12` | ring residues of the channel (`g2` for GIRK2) |
+| `-temp 303` | temperature (K) |
+| `-radius` | add a panel with the pore radius of the start structure |
+| `-out conv` | output folder |
+
+The **zero** of every curve is set where the pore radius of the start structure reaches 1.4 Å just below the
+selectivity filter, and everything above it is cut off. The Glu, Asn/Asp and HBC rings are found from the
+topology and drawn as lines.
+
+### What it writes, in `conv/`
+
+| File | Contents |
+|---|---|
+| `convergence.png` | the PMF of every slice (light → dark = more data) and the pore radius |
+| `convergence_summary.csv` | per slice: zero, F at the Glu, Asn/Asp and HBC rings, cavity ΔG (Glu → Asn/Asp), Asn/Asp → HBC; last line: **largest change between the last two slices** |
+| `window_drift.csv` | per window: mean ion position in the first and the second half, the shift between them, and the spread |
+| `G12_f444/pmf_<slice>.dat` | the PMF of every slice (z, F, error) |
+
+### How to judge convergence
+
+- **Converged:** the PMF changes by less than **0.3 kcal/mol (≈ 0.5 kT)** anywhere along the path when the last
+  nanosecond is added (the last line of `convergence_summary.csv`).
+- **The first nanosecond:** if the curves move steadily in one direction from slice to slice, the start of every
+  window is still relaxing after the pull. Run again with that part left out and compare:
+
+  ```bash
+  python3 pmf_convergence.py -wham /home/ziyue/wham/build/wham -project . -label "G12 f444" -meta wham_metadata.dat -cuts 2 3 4 5 -discard 1 -end none -case g12 -temp 303 -out conv_drop1
+  ```
+
+  (`-cuts 3 4 5 -discard 2 -out conv_drop2` leaves out 2 ns.)
+- **Drift or noise:** compute the PMF from separate 1 ns blocks. If the values go up and down without a trend, what
+  is left is noise; if they keep moving in one direction, the windows are still drifting:
+
+  ```bash
+  for b in 1 2 3 4; do python3 pmf_convergence.py -wham /home/ziyue/wham/build/wham -project . -label "G12 f444" -meta wham_metadata.dat -cuts $((b+1)) -discard $b -end none -case g12 -temp 303 -out conv_block_$b; done
+  ```
+  ```bash
+  for b in 1 2 3 4; do grep growing conv_block_$b/convergence_summary.csv | cut -d, -f2,13,16,17; done
+  ```
+
+  The printed columns are: slice, F at the HBC, cavity ΔG, Asn/Asp → HBC.
+- **A window that moves:** `window_drift.csv` shows windows whose ion moved between the two halves (a large
+  `shift`) or that are much wider than ~0.35 Å (`sd`). To see how the ion in one window moved, nanosecond by
+  nanosecond (here window 11):
+
+  ```bash
+  f=$(ls windows/window_11_*/*_wham.dat); awk '{b=int(($1-0.001)/1000); s[b]+=$2; n[b]++} END{for(i=0;i<5;i++) printf "  %d-%d ns: %.2f\n", i, i+1, s[i]/n[i]}' $f
+  ```
+
+  A window that moves only during its first nanoseconds and then stays is still equilibrating; that part is left
+  out as equilibration.
+
+---
+
+## Step 11 — Window overlap
+
+Neighbouring windows must overlap, otherwise WHAM cannot connect them. `plot_overlap_path.py` plots the histogram of
+every window and the overlap of every pair of neighbours. It needs Step 10 first: it reads the zero and the end of
+the curve from `conv/convergence_summary.csv`.
+
+```bash
+python3 plot_overlap_path.py -windows windows -label "G12 f444" -summary conv/convergence_summary.csv -suffix _wham.dat -discard_ps 1000 -out overlap.png -csv overlap.csv
+```
+
+| Argument | Meaning |
+|---|---|
+| `-windows windows` | the window folder (several folders can be joined with commas, e.g. `windows,extra/windows`) |
+| `-label "G12 f444"` | must be the same label as in Step 10, so the right zero and end are read |
+| `-summary conv/convergence_summary.csv` | zero and end of the curve, from Step 10 |
+| `-suffix _wham.dat` | the per-window files of Step 9 |
+| `-discard_ps 1000` | leave out the first 1000 ps (1 ns) of every window, as in the PMF |
+| `-out`, `-csv` | the figure, and a table with the overlap of every pair of neighbours |
+
+### How to read it
+
+- **Overlap (OVL)** = the share of two neighbouring histograms that lies at the same z (0 = none, 1 = identical).
+  With windows 1 Å apart and rk2 = 2.5, good windows give **≈ 0.15**.
+- Links **below 0.05** inside the reported path are drawn as **red crosses**: the two windows hardly connect there.
+- **Grey** = outside the reported range (above the PMF zero or below its end). A gap there does not change the
+  reported curve.
+
+If there is a red cross, add windows in that gap with a stiffer spring (rk2 = 10), started from the last frame of the
+neighbouring window, with `make_extra_windows.py`, and run Steps 9–11 again with both window folders.
+
+---
+
+## Reporting
+
+For every PMF, report:
+
+- the number of K⁺ in the cavity, the start frame, and whether the gate was open (Step 5);
+- the window length, how much of every window was left out as equilibration, and the largest change over the last
+  nanosecond (Step 10);
+- F at the HBC, the cavity ΔG (Glu → Asn/Asp) and Asn/Asp → HBC, with the spread from the 1 ns blocks;
+- that all links inside the path overlap (Step 11).
