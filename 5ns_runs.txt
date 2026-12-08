@@ -7,6 +7,7 @@ G12
     RUN17 f1287 (no good - closed channel)
     RUN19 f692
     RUN3 f444   (running)
+    RUN4 F2232  (done)
   2 ions
 
 G2
