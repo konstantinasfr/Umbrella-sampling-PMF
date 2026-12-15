@@ -1,8 +1,13 @@
 G12
   4 ions
-    RUN17 f1289
-    RUN19 f692
+    RUN17 f1289 (not fully converged)
+    RUN19 f692 (good)
     RUN3 f5377 (running 2 extra windows)
+
+python3 pmf_convergence.py -wham /home/ziyue/wham/build/wham -project . -label "G12 R17 f1289" -meta wham_metadata_5ns.dat -cuts 1 2 3 4 5 -discard 0 -end none -case g12 -temp 303 -radius -out conv
+python3 plot_overlap_path.py -windows windows -label "G12 R17 f1289" -summary conv/convergence_summary.csv -suffix _wham_5ns.dat -discard_ps 0 -out overlap.png -csv overlap.csv
+python3 pmf_convergence.py -wham /home/ziyue/wham/build/wham -project . -label "G12 R19 f692" -meta wham_metadata_5ns.dat -cuts 1 2 3 4 5 -discard 0 -end none -case g12 -temp 303 -radius -out conv
+
   3 ions
     RUN17 f1287 (no good - closed channel)
     RUN19 f692
@@ -13,8 +18,12 @@ G12
 G2
   3 ions
     RUN11
-    RUN14
+    RUN14 f289 (running 2 windows)
     RUN4 f387 ions:2263   2400 2399 2397,   frame:1545 (running)
 
+python3 pmf_convergence.py -wham /home/ziyue/wham/build/wham -project . -label "G2 R11" -meta wham_metadata_5ns.dat -cuts 1 2 3 4 5 -discard 0 -end none -case g2 -temp 303 -radius -out conv
+python3 plot_overlap_path.py -windows windows -label "G2 R11" -summary conv/convergence_summary.csv -suffix _wham_5ns.dat -discard_ps 0 -out overlap.png -csv overlap.csv
+python3 pmf_convergence.py -wham /home/ziyue/wham/build/wham -project . -label "G2 R14" -meta wham_metadata_all.dat -cuts 1 2 3 4 5 -discard 0 -end none -case g2 -temp 303 -radius -allow_short -out conv_check
+python3 plot_overlap_path.py -windows windows,extra/windows -label "G2 R14" -summary conv_check/convergence_summary.csv -suffix _wham_all.dat -discard_ps 0 -out overlap_check.png -csv overlap_check.csv
   2 ions
     RUN4 f226 ions:2398   2400 2399,       frame:901 (running)
