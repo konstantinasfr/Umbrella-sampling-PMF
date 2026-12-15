@@ -40,7 +40,7 @@ Glu–Asn cavity** and no other ion in the cavity.
 | `make_umbrella_windows_1gap.py` | writes all restraint files, inputs and run scripts of one PMF (`--project`) |
 | `make_wham_input.sh` | WHAM input: one file per window and `wham_metadata.dat` |
 | `plot_overlap_path.py` | window histograms and the overlap of neighbouring windows |
-| `make_extra_windows.py` | adds windows with a stiffer spring where the overlap is missing |
+| `make_extra_windows.py` | adds windows with a stiffer spring where the overlap is missing (Step 12) |
 
 ---
 
@@ -751,8 +751,103 @@ python3 plot_overlap_path.py -windows windows -label "G12 f444" -summary conv/co
 - **Grey** = outside the reported range (above the PMF zero or below its end). A gap there does not change the
   reported curve.
 
-If there is a red cross, add windows in that gap with a stiffer spring (rk2 = 10), started from the last frame of the
-neighbouring window, with `make_extra_windows.py`, and run Steps 9–11 again with both window folders.
+If there is a red cross, go to Step 12.
+
+---
+
+## Step 12 — Extra windows where the overlap is missing
+
+*(Example from another run: G12 RUN3 frame 5377, same protocol.)*
+
+### Find the gap
+
+The overlap plot of frame 5377 has one red cross inside the path, between windows 5 and 6 at z ≈ 20.5 Å
+(OVL = 0.029). This is at the Glu ring, where the force on the ion is large and the ion is pushed away from the
+window centre.
+
+<p align="center"><img src="images/f5377_overlap.png" alt="Window overlap of G12 frame 5377" width="700"></p>
+
+The mean and spread (sd) of every window are in `conv/window_drift.csv`:
+
+| Window | Centre (Å) | Mean z (Å) | sd (Å) | Covers (mean ± sd) |
+|---|---|---|---|---|
+| 5 | 20.914 | 21.30 | 0.36 | 20.94 – 21.66 |
+| 6 | 19.918 | 19.83 | 0.33 | 19.50 – 20.16 |
+
+Nothing covers **20.2 – 20.9 Å**. Two new windows go there, at **20.7** and **20.3 Å**.
+
+### Make the extra windows
+
+In the project folder:
+
+```bash
+python3 make_extra_windows.py -add 20.7:10:5 20.3:10:6 -out extra
+```
+
+Every `-add` entry is **CENTRE:RK2:FROM_WINDOW**:
+
+| Entry | Centre | rk2 | Starts from |
+|---|---|---|---|
+| `20.7:10:5` | 20.7 Å | 10 | last frame of window 5 (the closest, above) |
+| `20.3:10:6` | 20.3 Å | 10 | last frame of window 6 (the closest, below) |
+
+| Argument | Meaning |
+|---|---|
+| `-add` | one entry per new window |
+| `-out extra` | output folder; the existing windows are not touched |
+| `-ns` | window length (default 5 ns) |
+
+**rk2 = 10** (4 × the normal 2.5) holds the ion at the centre even where the force is large, so the window lands in
+the gap instead of sliding to a neighbour.
+
+### What it does
+
+- Copies the first restraint file and changes only the centre (`r2`, `r3`) and spring (`rk2`, `rk3`) of the pulled
+  ion; the 186 blocking restraints stay the same.
+- Takes the newest `.ncrst` of the window named in `FROM_WINDOW` as the start structure.
+- Writes `extra/restraints/`, `extra/pmf_start_frames/`, `extra/pmf_window.in`, `extra/run_pmf_local.sh` and a link
+  to `com_4fs.prmtop`.
+
+### Output for frame 5377
+
+```
+template restraint : restraints/window_01_24.898A.RST
+window length      : 5 ns = nstlim 1250000 at dt 0.004
+
+new     centre   rk2  start structure
+01      20.700    10  windows/window_05_20.914A/window_05_20.914A.ncrst
+02      20.300    10  windows/window_06_19.918A/window_06_19.918A.ncrst
+
+wrote extra/restraints/ (2 files), extra/pmf_start_frames/, extra/pmf_window.in, extra/run_pmf_local.sh, extra/com_4fs.prmtop -> .../com_4fs.prmtop
+
+run:  cd extra && nohup bash run_pmf_local.sh > windows.log 2>&1 &
+```
+
+### Run them
+
+Choose the GPU and start them in the background (2 windows × 5 ns, about 3 h on one GPU):
+
+```bash
+cd extra
+```
+```bash
+export CUDA_VISIBLE_DEVICES=1
+```
+```bash
+nohup bash run_pmf_local.sh > windows.log 2>&1 &
+```
+
+Follow the log (Ctrl+C stops watching, not the job):
+
+```bash
+tail -f windows.log
+```
+
+### After they finish
+
+Run Steps 9–11 again with both window folders: the WHAM input of `extra/` (its lines have **k = 20**, 2 × rk2 10) is
+added to the main one, and the overlap plot reads `-windows windows,extra/windows`. The new windows are labelled
+`x1`, `x2` on the plot. The red cross at 20.5 Å should be gone.
 
 ---
 
