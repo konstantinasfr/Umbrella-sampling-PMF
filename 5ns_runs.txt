@@ -17,7 +17,7 @@ python3 pmf_convergence.py -wham /home/ziyue/wham/build/wham -project . -label "
 
 G2
   3 ions
-    RUN11
+    RUN11 (good run cd /media/ziyue/0ee8ca64-ce91-46ac-a5e9-713084eedfed/pmf/G2/3ions/RUN11/pmf_project)
     RUN14 f289 (running 2 windows)
     RUN4 f387 ions:2263   2400 2399 2397,   frame:1545 (running)
 
