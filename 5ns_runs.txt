@@ -2,7 +2,7 @@ G12
   4 ions
     RUN17 f1289 (not fully converged)
     RUN19 f692 (good)
-    RUN3 f5377 (running 2 extra windows)
+    RUN3 f5377 (running 2 extra windows - not good)
 
 python3 pmf_convergence.py -wham /home/ziyue/wham/build/wham -project . -label "G12 R17 f1289" -meta wham_metadata_5ns.dat -cuts 1 2 3 4 5 -discard 0 -end none -case g12 -temp 303 -radius -out conv
 python3 plot_overlap_path.py -windows windows -label "G12 R17 f1289" -summary conv/convergence_summary.csv -suffix _wham_5ns.dat -discard_ps 0 -out overlap.png -csv overlap.csv
